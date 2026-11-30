@@ -1,10 +1,10 @@
 """FacilityOps dashboard.  Run:  py -m streamlit run app.py   (from the fo folder)"""
 import os
-
+import joblib
 import pandas as pd
 import plotly.express as px
 import streamlit as st
-
+import requests
 import anomaly
 import gemini_agent
 import maintenance
@@ -66,10 +66,63 @@ def section(title, caption=""):
 
 
 # ------------------------------------------------------------------ data
+# ---- FastAPI connection
+API_URL = "http://127.0.0.1:8000"
+
+@st.cache_data(ttl=60)
+def get_energy_summary():
+    response = requests.get(
+        f"{API_URL}/api/energy/summary",
+        timeout=10
+    )
+    response.raise_for_status()
+    return response.json()
+@st.cache_data(ttl=60)
+def get_energy_anomalies():
+    response = requests.get(
+        f"{API_URL}/api/energy/anomalies",
+        timeout=180
+    )
+    response.raise_for_status()
+    return response.json()
+@st.cache_data(ttl=300)
+def get_daily_consumption():
+    response = requests.get(
+        f"{API_URL}/api/energy/daily",
+        timeout=30
+    )
+    response.raise_for_status()
+    return response.json()["daily_consumption"]
+@st.cache_data(ttl=300)
+def get_energy_forecast(block, weeks):
+        response = requests.get(
+            f"{API_URL}/api/energy/forecast",
+            params={
+                "block": block,
+                "weeks": weeks
+            },
+            timeout=60
+        )
+        response.raise_for_status()
+        return response.json()
 st.markdown('<div class="hero"><h1>⚡ FacilityOps</h1>'
             '<p>Energy monitoring, anomaly detection and predictive maintenance for campus buildings.</p></div>',
             unsafe_allow_html=True)
+# Test FastAPI connection
+try:
+    api_summary = get_energy_summary()
 
+    st.success("Connected to FastAPI successfully!")
+
+    st.write(
+        "Total Energy from API:",
+        api_summary["total_energy_kwh"],
+        "kWh"
+    )
+
+except Exception as e:
+    api_summary = None
+    st.warning(f"FastAPI connection failed: {e}")
 if not os.path.exists("data/energy.csv"):
     st.error("data/energy.csv not found. Run prep_kaggle.py first (see README.md).")
     st.stop()
@@ -111,40 +164,111 @@ with st.sidebar:
         f'Anomaly accuracy is measured on planted spikes.<br><br>'
         f'Maintenance data is simulated.</div>', unsafe_allow_html=True)
 
-tab1, tab2, tab3, tab4 = st.tabs([
+tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
     "Energy",
     "Maintenance",
     "Ask the Agent",
-    "NASA Predictive Maintenance"
+    "NASA Predictive Maintenance",
+    "Occupancy",
+    "Security"
 ])
 
 # ------------------------------------------------------------------ tab 1: energy
 with tab1:
-    by_block = df.groupby("block")["kwh"].sum().round(0)
-    total = df.kwh.sum()
-    flagged = int(df.anomaly.sum())
-    top_block = by_block.idxmax()
+       # Get KPI data from FastAPI
+    if api_summary is not None:
+        try:
+            api_anomalies = get_energy_anomalies()
+
+            by_block = pd.Series(
+                api_summary["block_wise_consumption"],
+                name="kwh"
+            ).round(0)
+
+            total = api_summary["total_energy_kwh"]
+            flagged = api_anomalies["total_anomalies"]
+            top_block = api_summary["highest_consuming_block"]
+            total_readings = api_summary["total_readings"]
+
+        except Exception as e:
+            st.error(f"Could not load KPI data from API: {e}")
+            st.stop()
+    else:
+        st.error("FastAPI is not connected. Please start the backend.")
+        st.stop()
 
     c1, c2, c3, c4, c5 = st.columns(5)
-    kpi(c1, "Total energy", f"{total:,.0f} kWh", f"{len(df):,} hourly readings")
-    kpi(c2, "Highest block", top_block, f"{by_block.max() / total:.0%} of total")
-    kpi(c3, "Anomalous hours", f"{flagged:,}", f"{flagged / len(df):.2%} of all hours",
+
+    kpi(c1, "Total energy", f"{total:,.0f} kWh",
+        f"{total_readings:,} hourly readings")
+
+    kpi(c2, "Highest block", top_block,
+        f"{by_block.max() / total:.0%} of total")
+
+    kpi(c3, "Anomalous hours", f"{flagged:,}",
+        f"{flagged / total_readings:.2%} of all hours",
         "warn" if flagged else "")
-    kpi(c4, "Estimated cost", f"Rs {total * tariff:,.0f}", f"at Rs {tariff:g} per kWh")
-    kpi(c5, "CO2 emitted", f"{total * co2:,.0f} kg", f"at {co2:g} kg per kWh")
+
+    kpi(c4, "Estimated cost", f"Rs {total * tariff:,.0f}",
+        f"at Rs {tariff:g} per kWh")
+
+    kpi(c5, "CO2 emitted", f"{total * co2:,.0f} kg",
+        f"at {co2:g} kg per kWh")
+
     st.write("")
+        # Block-wise charts using FastAPI data
+    chart_df = by_block.rename_axis("block").reset_index()
 
     left, right = st.columns(2)
-    bar_df = by_block.reset_index().sort_values("kwh")
-    left.plotly_chart(style(px.bar(bar_df, x="kwh", y="block", orientation="h", text_auto=",.0f",
-                                   title="Block-wise electricity (kWh)")), use_container_width=True)
-    right.plotly_chart(style(px.pie(by_block.reset_index(), names="block", values="kwh", hole=0.55,
-                                    title="Share of total consumption")), use_container_width=True)
 
+    bar_df = chart_df.sort_values("kwh")
+
+    left.plotly_chart(
+        style(px.bar(
+            bar_df,
+            x="kwh",
+            y="block",
+            orientation="h",
+            text_auto=",.0f",
+            title="Block-wise electricity (kWh)"
+        )),
+        use_container_width=True
+    )
+
+    right.plotly_chart(
+        style(px.pie(
+            chart_df,
+            names="block",
+            values="kwh",
+            hole=0.55,
+            title="Share of total consumption"
+        )),
+        use_container_width=True
+    )
+   
     section("Block explorer", "Daily consumption with the days that contain a flagged hour highlighted.")
-    block = st.radio("Choose a block", sorted(df.block.unique()), horizontal=True, label_visibility="collapsed")
+    # Get daily consumption from FastAPI
+    daily_data = pd.DataFrame(get_daily_consumption())
+
+    daily_data["date"] = pd.to_datetime(daily_data["date"])
+
+    block = st.radio(
+        "Choose a block",
+        sorted(by_block.index),
+        horizontal=True,
+        label_visibility="collapsed"
+    )
+
+    # Filter selected block using API data
+    daily = daily_data[daily_data["block"] == block].copy()
+
+    daily = daily.rename(columns={
+        "date": "timestamp",
+        "energy_kwh": "kwh"
+    })
+
+# Keep local anomaly information for highlighting flagged days
     d = df[df.block == block]
-    daily = d.set_index("timestamp").kwh.resample("D").sum().reset_index()
     fig = px.area(daily, x="timestamp", y="kwh", title=f"{block}: daily electricity (kWh)")
     fig.update_traces(line_color=PALETTE[0], fillcolor="rgba(45,212,191,0.15)")
     flag_days = set(d[d.anomaly].timestamp.dt.floor("D"))
@@ -152,21 +276,167 @@ with tab1:
     fig.add_scatter(x=marks.timestamp, y=marks.kwh, mode="markers", name="Day with a flagged hour",
                     marker=dict(color="#f87171", size=8, line=dict(color="#0b1220", width=1)))
     st.plotly_chart(style(fig, 380), use_container_width=True)
+    section("Energy Forecast", "Predict energy consumption for the next 7 days.")
 
-    section("Flagged anomalies", "Largest spikes first. Flagged only when both the Isolation Forest and the baseline rule agree.")
-    top = (df[df.anomaly].sort_values("ratio", ascending=False)
-           [["timestamp", "block", "kwh", "ratio", "reason"]].head(20))
-    st.dataframe(top, use_container_width=True, hide_index=True, column_config={
-        "timestamp": "When", "block": "Block",
-        "kwh": st.column_config.NumberColumn("kWh", format="%.1f"),
-        "ratio": st.column_config.NumberColumn("Times normal", format="%.1fx"),
-        "reason": "Why flagged"})
+    forecast_block = st.selectbox(
+        "Select block for forecasting",
+        sorted(by_block.index)
+    )
 
+    if st.button("Generate Forecast"):
+        try:
+            forecast = get_energy_forecast(forecast_block, 4)
+
+            if forecast.get("forecast_not_reliable"):
+                st.warning(
+                    forecast.get(
+                        "note",
+                        "Forecast is not reliable for this block."
+                    )
+                )
+            else:
+                st.subheader(f"Forecast: {forecast['scope']}")
+
+                col1, col2, col3 = st.columns(3)
+
+                col1.metric(
+                    "Predicted Energy",
+                    f"{forecast['total_kwh']:,.1f} kWh"
+                )
+                col2.metric(
+                    "Estimated Cost",
+                    f"₹{forecast['cost_rs']:,.0f}"
+                )
+                col3.metric(
+                    "Estimated CO₂",
+                    f"{forecast['co2_kg']:,.0f} kg"
+                )
+
+                daily_forecast = pd.DataFrame(
+                    list(forecast["daily_kwh"].items()),
+                    columns=["Date", "Energy (kWh)"]
+                )
+
+                fig = px.bar(
+                    daily_forecast,
+                    x="Date",
+                    y="Energy (kWh)",
+                    title="Predicted Daily Energy Consumption"
+                )
+
+                st.plotly_chart(
+                    fig,
+                    use_container_width=True
+                )
+
+                st.info(
+                    f"Peak consumption hour: "
+                    f"{forecast['peak_hour_of_day']}:00"
+                )
+
+                st.write(
+                    "Daily backtest accuracy:",
+                    f"{forecast['backtest_daily_accuracy_pct']}%"
+                )
+
+                st.caption(forecast["note"])
+
+        except Exception as e:
+            st.error(f"Forecast API error: {e}")
+
+
+          
+    section(
+        "Flagged anomalies",
+        "Latest anomalies detected by Isolation Forest and the baseline rule."
+    )
+
+    # Get anomaly records from FastAPI
+    anomaly_df = pd.DataFrame(
+        api_anomalies["latest_anomalies"]
+    )
+
+    if not anomaly_df.empty:
+
+        anomaly_df["timestamp"] = pd.to_datetime(
+            anomaly_df["timestamp"]
+        )
+
+        anomaly_df = anomaly_df.rename(columns={
+            "timestamp": "When",
+            "block": "Block",
+            "building_id": "Building ID",
+            "kwh": "Energy (kWh)",
+            "reason": "Why flagged",
+            "iso_flag": "Isolation Forest",
+            "rule_flag": "Baseline Rule"
+        })
+
+        st.dataframe(
+            anomaly_df,
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "When": st.column_config.DatetimeColumn("When"),
+                "Energy (kWh)": st.column_config.NumberColumn(
+                    "Energy (kWh)", format="%.1f"
+                )
+            }
+        )
+
+    else:
+        st.success("No anomalies detected.")
     with st.expander("Model evaluation (on planted spikes)"):
-        if st.button("Run evaluation"):
-            st.dataframe(anomaly.evaluate(anomaly.load()), use_container_width=True, hide_index=True)
-            st.caption("Spikes are planted in the real readings because real anomaly labels are not available.")
 
+        if st.button("Run evaluation"):
+
+            try:
+                response = requests.get(
+                    f"{API_URL}/api/energy/evaluation",
+                    timeout=120
+                )
+                response.raise_for_status()
+
+                result = response.json()
+
+                st.subheader("Overall Evaluation")
+                overall_df = pd.DataFrame(result["overall_evaluation"])
+                st.dataframe(
+                    overall_df,
+                    use_container_width=True,
+                    hide_index=True
+                )
+
+                st.subheader("Block-wise Evaluation")
+                block_df = pd.DataFrame(result["block_wise_evaluation"])
+                st.dataframe(
+                    block_df,
+                    use_container_width=True,
+                    hide_index=True
+                )
+                st.subheader("Data Quality Analysis")
+
+                quality_df = pd.DataFrame(result["data_quality"])
+
+                st.dataframe(
+                    quality_df,
+                    use_container_width=True,
+                    hide_index=True,
+                    column_config={
+                        "stuck_hours_pct": st.column_config.NumberColumn(
+                            "Stuck readings (%)",
+                            format="%.1f%%"
+                        )
+                    }
+                )
+                st.caption(
+                    "Evaluation uses artificially planted spikes, "
+                    "not real-world confirmed anomaly labels."
+                )
+
+            except Exception as e:
+                st.error(f"Evaluation API error: {e}")
+        
 # ------------------------------------------------------------------ tab 2: maintenance
 with tab2:
     status, orders, hist, metrics = maintenance_data()
@@ -286,8 +556,8 @@ with tab4:
         kpi(c4, "Critical", critical_count, "Health score below 50", "bad")
 
         st.write("")
-
-        # Health distribution chart
+        # Prepare block-wise data for charts
+               # Health distribution chart
         left, right = st.columns(2)
 
         status_counts = health["status"].value_counts().reset_index()
@@ -301,11 +571,7 @@ with tab4:
                 hole=0.55,
                 title="Engine Health Distribution",
                 color="Status",
-                color_discrete_map={
-                    "Healthy": "#34d399",
-                    "Warning": "#fbbf24",
-                    "Critical": "#f87171"
-                }
+                color_discrete_map=STATUS_COLORS
             )),
             use_container_width=True
         )
@@ -322,13 +588,7 @@ with tab4:
                 x="Priority",
                 y="Engines",
                 title="Maintenance Priority Distribution",
-                color="Priority",
-                color_discrete_map={
-                    "High": "#f87171",
-                    "Medium": "#fbbf24",
-                    "Low": "#34d399"
-                },
-                text_auto=True
+                color="Priority"
             )),
             use_container_width=True
         )
@@ -393,3 +653,172 @@ with tab4:
             "project-defined heuristics, not official NASA standards "
             "or exact failure dates."
         )
+
+# ==============================
+# OCCUPANCY INTELLIGENCE
+# ==============================
+
+
+with tab5:
+    st.header("Occupancy Intelligence")
+    st.write("AI-powered room occupancy monitoring and analytics")
+
+    try:
+        occupancy_df = pd.read_csv("data/Occupancy.csv")
+        occupancy_df["date"] = pd.to_datetime(occupancy_df["date"])
+
+        total_records = len(occupancy_df)
+        occupied = int(occupancy_df["Occupancy"].sum())
+        unoccupied = total_records - occupied
+        occupancy_percentage = (occupied / total_records) * 100
+
+        col1, col2, col3, col4 = st.columns(4)
+
+        col1.metric("Total Readings", f"{total_records:,}")
+        col2.metric("Occupied Readings", f"{occupied:,}")
+        col3.metric("Unoccupied Readings", f"{unoccupied:,}")
+        col4.metric("Occupancy Rate", f"{occupancy_percentage:.2f}%")
+
+        st.divider()
+        st.subheader("Occupancy Distribution")
+
+        distribution = pd.DataFrame({
+            "Status": ["Occupied", "Unoccupied"],
+            "Readings": [occupied, unoccupied]
+        })
+
+        st.bar_chart(distribution.set_index("Status"))
+
+        st.subheader("Occupancy Trend")
+
+        hourly_occupancy = (
+            occupancy_df.set_index("date")["Occupancy"]
+            .resample("1h").mean() * 100
+        ).dropna()
+
+        st.line_chart(hourly_occupancy)
+
+        st.caption("Hourly occupancy rate calculated from historical sensor readings.")
+
+    except Exception as e:
+        st.error(f"Unable to load occupancy data: {e}")
+
+    # Sensor input form
+    st.divider()
+    st.subheader("AI Occupancy Prediction")
+
+    with st.form("occupancy_prediction_form"):
+        col1, col2 = st.columns(2)
+
+        with col1:
+            temperature = st.number_input("Temperature (°C)", value=23.5)
+            humidity = st.number_input("Humidity (%)", value=27.0)
+            light = st.number_input("Light", value=450.0)
+            co2 = st.number_input("CO2 (ppm)", value=600.0)
+
+        with col2:
+            humidity_ratio = st.number_input(
+                "Humidity Ratio", value=0.0048, format="%.5f"
+            )
+            hour = st.number_input("Hour", 0, 23, 14)
+            minute = st.number_input("Minute", 0, 59, 30)
+            day = st.number_input("Day (Monday=0, Sunday=6)", 0, 6, 1)
+
+        predict_button = st.form_submit_button("Predict Occupancy")
+        forecast_button = st.form_submit_button(
+            "Forecast Occupancy (Next 10 Minutes)"
+        )
+
+    # Prepare sensor readings
+    sample = pd.DataFrame([{
+        "Temperature": temperature,
+        "Humidity": humidity,
+        "Light": light,
+        "CO2": co2,
+        "HumidityRatio": humidity_ratio,
+        "Hour": hour,
+        "Minute": minute,
+        "Day": day
+    }])
+
+    if predict_button:
+        try:
+            occupancy_model = joblib.load("models/occupancy_model.pkl")
+            prediction = occupancy_model.predict(sample)[0]
+
+            if prediction == 1:
+                st.success("Room Status: OCCUPIED")
+            else:
+                st.info("Room Status: UNOCCUPIED")
+
+        except Exception as e:
+            st.error(f"Prediction failed: {e}")
+
+    if forecast_button:
+        try:
+            forecast_model = joblib.load(
+                "models/occupancy_forecast_model.pkl"
+            )
+
+            forecast_result = forecast_model.predict(sample)[0]
+
+            if forecast_result == 1:
+                st.success("Forecast: OCCUPIED after 10 minutes")
+            else:
+                st.info("Forecast: UNOCCUPIED after 10 minutes")
+
+        except Exception as e:
+            st.error(f"Occupancy forecast failed: {e}")
+# ================= SECURITY TAB =================
+
+with tab6:
+    st.header("🔐 Security Intelligence Dashboard")
+
+    security_file = "data/security_logs.csv"
+    alerts_file = "data/security_alerts.csv"
+
+    try:
+        security_df = pd.read_csv(security_file)
+        alerts_df = pd.read_csv(alerts_file)
+
+        # KPI Metrics
+        col1, col2, col3 = st.columns(3)
+
+        with col1:
+            st.metric("Total Access Records", len(security_df))
+
+        with col2:
+            st.metric("Total Security Alerts", len(alerts_df))
+
+        with col3:
+            denied_count = (
+                security_df["Access_Status"]
+                .astype(str).str.strip().str.lower() == "denied"
+            ).sum()
+            st.metric("Denied Access Records", int(denied_count))
+
+        st.divider()
+
+        # Alert Distribution
+        st.subheader("Security Alert Distribution")
+
+        if not alerts_df.empty:
+            alert_counts = alerts_df["Alert_Type"].value_counts()
+
+            st.bar_chart(alert_counts)
+
+            st.subheader("Suspicious Activity Details")
+            st.dataframe(alerts_df, use_container_width=True)
+
+        else:
+            st.success("No suspicious activities detected.")
+
+        # Original Access Logs
+        st.subheader("Access Log Records")
+        st.dataframe(security_df, use_container_width=True)
+
+    except FileNotFoundError:
+        st.error("Security dataset or alerts file not found.")
+
+    except Exception as e:
+        st.error(f"Error loading security data: {e}")

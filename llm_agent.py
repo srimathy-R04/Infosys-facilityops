@@ -254,8 +254,22 @@ class SmartEnergyAgent(EnergyAgent):
             return {"scope": block or "All blocks", "forecast_not_reliable": True,
                     "reason": "The meter has been stuck on one repeated reading for most of the last 8 weeks "
                               f"({excluded}), so a forecast would be meaningless."}
+       
         hourly = d.groupby("timestamp").kwh.sum().asfreq("h").interpolate(limit=6)
+        # Check whether the meter readings are constant
+        recent = hourly.dropna().tail(weeks * 168)
 
+        if len(recent) >= weeks * 168 and recent.nunique() <= 1:
+            return {
+                "scope": block or "All blocks",
+                "forecast_not_reliable": True,
+                "reason": "Meter readings remained constant during the selected historical period.",
+                "checked_hours": len(recent),
+                "unique_readings": int(recent.nunique()),
+                "note": "Forecast is unavailable because the meter data may be stuck."
+            }
+
+        
         def predict(history, idx):
             h = history.dropna().tail(weeks * 168)
             prof = h.groupby([h.index.dayofweek, h.index.hour]).median()      # median: robust to odd hours
@@ -276,6 +290,7 @@ class SmartEnergyAgent(EnergyAgent):
             tot_d += da.sum()
         idx = pd.date_range(end + pd.Timedelta(hours=1), periods=168, freq="h")
         pred = predict(hourly, idx)
+       
         daily = pred.resample("D").sum().round(1)
         kwh = float(pred.sum())
         out = {"scope": block or "All blocks",
