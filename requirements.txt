@@ -1,6 +1,12 @@
+
 streamlit
 pandas
 numpy
 plotly
 scikit-learn
-
+requests
+joblib
+fastapi
+uvicorn
+reportlab
+pillow

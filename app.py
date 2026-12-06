@@ -4,11 +4,13 @@ import joblib
 import pandas as pd
 import plotly.express as px
 import streamlit as st
+import facility_orchestrator
+import facility_report
 import requests
 import anomaly
 import gemini_agent
 import maintenance
-
+import cost_optimization_agent
 st.set_page_config(page_title="FacilityOps | Energy & Maintenance", page_icon="⚡", layout="wide")
 
 # ---- optional Gemini key (kept in .streamlit/secrets.toml, never committed to GitHub) ----
@@ -164,13 +166,15 @@ with st.sidebar:
         f'Anomaly accuracy is measured on planted spikes.<br><br>'
         f'Maintenance data is simulated.</div>', unsafe_allow_html=True)
 
-tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
+tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8  = st.tabs([
     "Energy",
     "Maintenance",
     "Ask the Agent",
     "NASA Predictive Maintenance",
     "Occupancy",
-    "Security"
+    "Security",
+    "Cost Optimization",
+    "Facility Intelligence"
 ])
 
 # ------------------------------------------------------------------ tab 1: energy
@@ -714,7 +718,7 @@ with tab5:
             temperature = st.number_input("Temperature (°C)", value=23.5)
             humidity = st.number_input("Humidity (%)", value=27.0)
             light = st.number_input("Light", value=450.0)
-            co2 = st.number_input("CO2 (ppm)", value=600.0)
+            sensor_co2 = st.number_input("CO2 (ppm)", value=600.0)
 
         with col2:
             humidity_ratio = st.number_input(
@@ -734,7 +738,7 @@ with tab5:
         "Temperature": temperature,
         "Humidity": humidity,
         "Light": light,
-        "CO2": co2,
+        "CO2": sensor_co2,
         "HumidityRatio": humidity_ratio,
         "Hour": hour,
         "Minute": minute,
@@ -822,3 +826,365 @@ with tab6:
 
     except Exception as e:
         st.error(f"Error loading security data: {e}")
+
+# ================= COST OPTIMIZATION TAB =================
+
+with tab7:
+    st.header("💰 Cost Optimization Dashboard")
+    st.write(
+        "Analyze electricity expenditure, identify cost-saving "
+        "opportunities and estimate potential savings."
+    )
+
+    try:
+        # Initialize Cost Optimization Agent
+        cost_agent = cost_optimization_agent.CostOptimizationAgent(
+            df,
+            tariff=tariff,
+            co2_factor=co2
+        )
+
+        # Analyze electricity costs
+        cost_summary = cost_agent.analyze_costs()
+
+        st.subheader("Facility Electricity Cost Overview")
+
+        total_energy = cost_summary["total_consumption_kwh"].sum()
+        total_cost = cost_summary["total_cost_rs"].sum()
+        total_co2 = cost_summary["co2_emissions_kg"].sum()
+
+        c1, c2, c3 = st.columns(3)
+
+        c1.metric("Total Energy", f"{total_energy:,.0f} kWh")
+        c2.metric("Total Electricity Cost", f"₹{total_cost:,.0f}")
+        c3.metric("CO₂ Emissions", f"{total_co2:,.0f} kg")
+
+        st.divider()
+
+        # Block-wise cost analysis
+        st.subheader("Block-wise Electricity Cost")
+
+        left, right = st.columns(2)
+
+        left.plotly_chart(
+            style(px.bar(
+                cost_summary,
+                x="block",
+                y="total_cost_rs",
+                color="block",
+                title="Electricity Cost by Block",
+                labels={
+                    "block": "Building Block",
+                    "total_cost_rs": "Cost (₹)"
+                }
+            )),
+            use_container_width=True
+        )
+
+        right.plotly_chart(
+            style(px.bar(
+                cost_summary,
+                x="block",
+                y="total_consumption_kwh",
+                color="block",
+                title="Energy Consumption by Block",
+                labels={
+                    "block": "Building Block",
+                    "total_consumption_kwh": "Energy (kWh)"
+                }
+            )),
+            use_container_width=True
+        )
+
+        st.dataframe(
+            cost_summary,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        st.divider()
+
+        # Cost-saving opportunities
+        st.subheader("Cost-Saving Opportunities")
+
+        opportunities = cost_agent.identify_opportunities()
+
+        if opportunities:
+            opportunity_df = pd.DataFrame(opportunities)
+            st.dataframe(
+                opportunity_df,
+                use_container_width=True,
+                hide_index=True
+            )
+        else:
+            st.info("No cost-saving opportunities identified.")
+
+        st.divider()
+
+        # Potential savings scenario
+        st.subheader("💡 Savings Simulation")
+
+        reduction = st.slider(
+            "Select possible energy reduction (%)",
+            min_value=5,
+            max_value=30,
+            value=10,
+            step=5
+        )
+
+        scenario = cost_agent.savings_scenario(
+            percentage=reduction
+        )
+
+        s1, s2, s3 = st.columns(3)
+
+        s1.metric(
+            "Potential Energy Savings",
+            f"{scenario['potential_savings_kwh']:,.0f} kWh"
+        )
+
+        s2.metric(
+            "Potential Money Savings",
+            f"₹{scenario['potential_savings_rs']:,.0f}"
+        )
+
+        s3.metric(
+            "Potential CO₂ Reduction",
+            f"{scenario['potential_co2_reduction_kg']:,.0f} kg"
+        )
+
+        st.info(
+            f"If energy consumption is reduced by {reduction}%, "
+            f"the estimated electricity cost could decrease from "
+            f"₹{scenario['current_cost_rs']:,.0f} to "
+            f"₹{scenario['estimated_reduced_cost_rs']:,.0f}."
+        )
+
+        st.caption(
+            "Note: This is a hypothetical savings scenario, "
+            "not a guarantee of actual savings."
+        )
+
+        st.divider()
+
+        # Recommendations
+        st.subheader("Agent Recommendations")
+
+        recommendations = cost_agent.generate_recommendations()
+
+        if recommendations:
+            st.dataframe(
+                pd.DataFrame(recommendations),
+                use_container_width=True,
+                hide_index=True
+            )
+        else:
+            st.info("No recommendations available.")
+
+    except Exception as e:
+        st.error(f"Cost Optimization Dashboard error: {e}")
+
+# ==========================================
+# TAB 8: FACILITY INTELLIGENCE
+# ==========================================
+
+with tab8:
+    section("Facility Intelligence",
+            "Combined insights from all facility agents")
+
+    if st.button("Generate Facility Intelligence Report"):
+
+        with st.spinner("Coordinating facility agents..."):
+
+            report = facility_orchestrator.generate_facility_report(
+                energy_df=df,
+                tariff=tariff,
+                co2_factor=co2,
+                maintenance_results=maintenance_data()
+            )
+        # Generate downloadable PDF
+        pdf_file = facility_report.generate_pdf_report(report)
+
+        with open(pdf_file, "rb") as file:
+         st.download_button(
+        label="Download Facility Intelligence Report (PDF)",
+        data=file,
+        file_name="Facility_Intelligence_Report.pdf",
+        mime="application/pdf"
+    )
+
+        st.success("Facility Intelligence Report Generated!")
+
+        # ENERGY SUMMARY
+        st.subheader("1. Energy Intelligence")
+
+        energy = report["energy"]
+
+        if energy:
+            c1, c2, c3 = st.columns(3)
+
+            c1.metric(
+                "Energy Consumption",
+                f'{energy["total_energy_kwh"]:,.2f} kWh'
+            )
+
+            c2.metric(
+                "Electricity Cost",
+                f'₹{energy["total_cost_rs"]:,.2f}'
+            )
+
+            c3.metric(
+                "CO2 Emissions",
+                f'{energy["co2_emissions_kg"]:,.2f} kg'
+            )
+
+        # MAINTENANCE SUMMARY
+        st.subheader("2. Maintenance Intelligence")
+
+        maintenance_info = report["maintenance"]
+
+        if "error" not in maintenance_info and maintenance_info:
+            c1, c2, c3 = st.columns(3)
+
+            c1.metric(
+                "Total Assets",
+                maintenance_info["total_assets"]
+            )
+
+            c2.metric(
+                "Critical Assets",
+                maintenance_info["critical_assets"]
+            )
+
+            c3.metric(
+                "Work Orders",
+                maintenance_info["work_orders"]
+            )
+
+            if not maintenance_info["orders"].empty:
+                st.write("Maintenance Work Orders")
+                st.dataframe(
+                    maintenance_info["orders"],
+                    use_container_width=True
+                )
+        else:
+            st.warning(
+                maintenance_info.get("error", "Maintenance data unavailable")
+            )
+
+        # OCCUPANCY SUMMARY
+        st.subheader("3. Occupancy Intelligence")
+
+        occupancy_info = report["occupancy"]
+
+        if occupancy_info and "error" not in occupancy_info:
+            c1, c2 = st.columns(2)
+
+            c1.metric(
+                "Total Sensor Readings",
+                occupancy_info["total_readings"]
+            )
+
+            c2.metric(
+                "Historical Occupancy",
+                f'{occupancy_info["occupancy_percentage"]}%'
+            )
+        else:
+            st.info("Occupancy information is unavailable.")
+
+        # SECURITY SUMMARY
+        st.subheader("4. Security Intelligence")
+
+        security_info = report["security"]
+
+        if "error" not in security_info:
+            st.metric(
+                "Generated Security Alerts",
+                security_info.get("total_alerts", 0)
+            )
+
+            if "alerts" in security_info and not security_info["alerts"].empty:
+                st.dataframe(
+                    security_info["alerts"],
+                    use_container_width=True
+                )
+        else:
+            st.warning(security_info["error"])
+
+        # COST OPTIMIZATION SUMMARY
+        st.subheader("5. Cost Optimization Intelligence")
+
+        cost_info = report["cost_optimization"]
+
+        if "error" not in cost_info:
+            savings = cost_info["savings_scenario"]
+
+            c1, c2, c3 = st.columns(3)
+
+            c1.metric(
+                "Potential Energy Savings",
+                f'{savings["potential_savings_kwh"]:,.2f} kWh'
+            )
+
+            c2.metric(
+                "Potential Cost Savings",
+                f'₹{savings["potential_savings_rs"]:,.2f}'
+            )
+
+            c3.metric(
+                "Potential CO2 Reduction",
+                f'{savings["potential_co2_reduction_kg"]:,.2f} kg'
+            )
+
+            st.write("Cost Analysis")
+            st.dataframe(
+                cost_info["cost_analysis"],
+                use_container_width=True
+            )
+        else:
+            st.warning(cost_info["error"])
+
+        # NASA PREDICTIVE MAINTENANCE
+        st.subheader("6. NASA Predictive Maintenance")
+
+        nasa_info = report["nasa_maintenance"]
+
+        if "error" not in nasa_info:
+            c1, c2 = st.columns(2)
+
+            c1.metric(
+                "NASA Engine Records",
+                nasa_info.get("engine_count", 0)
+            )
+
+            c2.metric(
+                "Scheduled Maintenance Records",
+                nasa_info.get("scheduled_tasks", 0)
+            )
+
+            if "health_data" in nasa_info:
+                st.write("Engine Health Information")
+                st.dataframe(
+                    nasa_info["health_data"],
+                    use_container_width=True
+                )
+
+            if "schedule" in nasa_info:
+                st.write("Maintenance Schedule")
+                st.dataframe(
+                    nasa_info["schedule"],
+                    use_container_width=True
+                )
+        else:
+            st.warning(nasa_info["error"])
+
+        # COMBINED RECOMMENDATIONS
+        st.subheader("7. Overall Facility Recommendations")
+
+        recommendations = report["recommendations"]
+
+        if recommendations:
+            for i, recommendation in enumerate(recommendations, 1):
+                st.write(f"**{i}.** {recommendation}")
+        else:
+            st.info("No recommendations generated.")
