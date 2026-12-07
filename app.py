@@ -69,7 +69,10 @@ def section(title, caption=""):
 
 # ------------------------------------------------------------------ data
 # ---- FastAPI connection
-API_URL = "http://127.0.0.1:8000"
+API_URL = os.environ.get(
+    "API_URL",
+    "http://127.0.0.1:8000"
+).rstrip("/")
 
 @st.cache_data(ttl=60)
 def get_energy_summary():
