@@ -1,5 +1,6 @@
 """FacilityOps dashboard.  Run:  py -m streamlit run app.py   (from the fo folder)"""
 import os
+from pathlib import Path
 import joblib
 import pandas as pd
 import plotly.express as px
@@ -11,6 +12,20 @@ import anomaly
 import gemini_agent
 import maintenance
 import cost_optimization_agent
+# ---- Configurable dataset folder ----
+BASE_DIR = Path(__file__).resolve().parent
+
+DATA_DIR = Path(
+    os.getenv("DATA_DIR", str(BASE_DIR / "data"))
+)
+
+if not DATA_DIR.is_absolute():
+    DATA_DIR = BASE_DIR / DATA_DIR
+
+ENERGY_PATH = DATA_DIR / "energy.csv"
+OCCUPANCY_PATH = DATA_DIR / "Occupancy.csv"
+SECURITY_LOGS_PATH = DATA_DIR / "security_logs.csv"
+SECURITY_ALERTS_PATH = DATA_DIR / "security_alerts.csv"
 st.set_page_config(page_title="FacilityOps | Energy & Maintenance", page_icon="⚡", layout="wide")
 
 # ---- optional Gemini key (kept in .streamlit/secrets.toml, never committed to GitHub) ----
@@ -128,14 +143,14 @@ try:
 except Exception as e:
     api_summary = None
     st.warning(f"FastAPI connection failed: {e}")
-if not os.path.exists("data/energy.csv"):
-    st.error("data/energy.csv not found. Run prep_kaggle.py first (see README.md).")
+if not ENERGY_PATH.exists():
+    st.error(f"{ENERGY_PATH} not found.")
     st.stop()
 
 
 @st.cache_data
 def energy_data():
-    return anomaly.detect(anomaly.load())
+   return anomaly.detect(anomaly.load(str(ENERGY_PATH)))
 
 
 @st.cache_data
@@ -671,7 +686,7 @@ with tab5:
     st.write("AI-powered room occupancy monitoring and analytics")
 
     try:
-        occupancy_df = pd.read_csv("data/Occupancy.csv")
+        occupancy_df = pd.read_csv(OCCUPANCY_PATH)
         occupancy_df["date"] = pd.to_datetime(occupancy_df["date"])
 
         total_records = len(occupancy_df)
@@ -781,8 +796,8 @@ with tab5:
 with tab6:
     st.header("🔐 Security Intelligence Dashboard")
 
-    security_file = "data/security_logs.csv"
-    alerts_file = "data/security_alerts.csv"
+    security_file = SECURITY_LOGS_PATH
+    alerts_file = SECURITY_ALERTS_PATH
 
     try:
         security_df = pd.read_csv(security_file)

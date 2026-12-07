@@ -1,6 +1,16 @@
-
 import os
+from pathlib import Path
 import pandas as pd
+
+BASE_DIR = Path(__file__).resolve().parent
+
+DATA_DIR = Path(
+    os.getenv("DATA_DIR", str(BASE_DIR / "data"))
+)
+
+if not DATA_DIR.is_absolute():
+    DATA_DIR = BASE_DIR / DATA_DIR
+
 
 from cost_optimization_agent import CostOptimizationAgent
 import maintenance
@@ -81,7 +91,7 @@ def generate_facility_report(
     # ---------------------------------
     # 3. OCCUPANCY ANALYSIS
     # ---------------------------------
-    occupancy_path = "data/Occupancy.csv"
+    occupancy_path = DATA_DIR / "Occupancy.csv"
 
     try:
         if os.path.exists(occupancy_path):
@@ -119,7 +129,7 @@ def generate_facility_report(
     # ---------------------------------
     # 4. SECURITY AGENT
     # ---------------------------------
-    security_path = "data/security_alerts.csv"
+    security_path = DATA_DIR / "security_alerts.csv"
 
     try:
         if os.path.exists(security_path):

@@ -1,0 +1,10 @@
+Alert_Type,Employee_ID,Door_ID,Details
+Repeated Denied Access,EMP012,DOOR03,4 denied attempts within 10 minutes
+Unusual Hour Access,EMP007,DOOR02,Access at 2026-11-15 02:15:00
+Repeated Denied Access,EMP021,DOOR04,3 denied attempts within 5 minutes
+Unusual Hour Access,EMP004,DOOR01,Access at 2026-11-22 01:30:00
+Repeated Denied Access,EMP018,DOOR02,5 denied attempts within 8 minutes
+Unusual Hour Access,EMP025,DOOR04,Access at 2026-11-18 03:10:00
+Repeated Denied Access,EMP009,DOOR01,4 denied attempts within 6 minutes
+Unusual Hour Access,EMP014,DOOR03,Access at 2026-11-25 00:45:00
+Repeated Denied Access,EMP030,DOOR04,3 denied attempts within 7 minutes

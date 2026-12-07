@@ -4,6 +4,7 @@ from pathlib import Path
 import pandas as pd
 import anomaly as anomaly_detector
 import anomaly
+import os
 from datetime import date
 from llm_agent import SmartEnergyAgent
 app = FastAPI(
@@ -14,7 +15,15 @@ app = FastAPI(
 
 # Locate the existing energy dataset
 BASE_DIR = Path(__file__).resolve().parent.parent
-DATA_PATH = BASE_DIR / "data" / "energy.csv"
+
+DATA_DIR = Path(
+    os.getenv("DATA_DIR", str(BASE_DIR / "data"))
+)
+
+if not DATA_DIR.is_absolute():
+    DATA_DIR = BASE_DIR / DATA_DIR
+
+DATA_PATH = DATA_DIR / "energy.csv"
 
 
 @app.get("/")
@@ -104,7 +113,7 @@ def get_energy_anomalies():
 
     try:
         # Load energy data
-        df = anomaly_detector.load()
+        df = anomaly_detector.load(str(DATA_PATH))
 
         # Run existing anomaly detection
         result = anomaly_detector.detect(df)
