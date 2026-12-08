@@ -52,12 +52,46 @@ st.markdown("""
 .kpi .s {font-size: 0.78rem; color: #2dd4bf;}
 .kpi.warn .s {color: #fbbf24;}
 .kpi.bad .s {color: #f87171;}
-.stTabs [data-baseweb="tab-list"] {gap: 6px;}
-.stTabs [data-baseweb="tab"] {background: #111a2e; border-radius: 10px 10px 0 0; padding: 8px 18px;}
-.stTabs [aria-selected="true"] {background: #0f766e; color: #ffffff;}
+/* Professional tab navigation */
+.stTabs [data-baseweb="tab-list"] {
+    gap: 8px;
+    border-bottom: 1px solid #1f2b45;
+    flex-wrap: wrap;
+}
+
+.stTabs [data-baseweb="tab"] {
+    background: #111a2e;
+    border: 1px solid #1f2b45;
+    border-radius: 10px 10px 0 0;
+    padding: 10px 16px;
+    color: #b8c7dc;
+    transition: all 0.2s ease;
+}
+
+.stTabs [data-baseweb="tab"]:hover {
+    background: #173047;
+    color: #ffffff;
+}
+
+.stTabs [aria-selected="true"] {
+    background: #0f766e;
+    color: #ffffff;
+    border-bottom: 2px solid #2dd4bf;
+}
 .badge {display: inline-block; padding: 2px 11px; border-radius: 999px; font-size: 0.75rem;
         background: #12324a; color: #7dd3fc; border: 1px solid #1e4e73;}
 .note {color: #8da2c0; font-size: 0.82rem;}
+
+section[data-testid="stSidebar"] {
+    width: 260px !important;
+    min-width: 260px !important;
+    max-width: 260px !important;
+}
+
+section[data-testid="stSidebar"] > div {
+    width: 260px !important;
+}
+
 </style>
 """, unsafe_allow_html=True)
 
@@ -171,18 +205,45 @@ def predictive_maintenance_data():
     }
 
 df = energy_data()
-
+st.sidebar.write("DEBUG DATA DIR:", str(DATA_DIR))
+st.sidebar.write("DEBUG ENERGY FILE:", str(ENERGY_PATH))
+st.sidebar.write("FILE EXISTS:", ENERGY_PATH.exists())
 with st.sidebar:
-    st.markdown("### Settings")
-    tariff = st.number_input("Tariff (Rs per kWh)", value=8.0, step=0.5)
-    co2 = st.number_input("Grid CO2 (kg per kWh)", value=0.727, step=0.01)
+   
+    st.markdown("### ⚙️ Settings")
+
+    tariff = st.number_input(
+        "Electricity Tariff (₹ per kWh)",
+        min_value=0.0,
+        value=8.0,
+        step=0.5
+    )
+
+    co2 = st.number_input(
+        "Grid CO₂ (kg per kWh)",
+        min_value=0.0,
+        value=0.727,
+        step=0.01,
+        format="%.3f"
+    )
+
     st.markdown("---")
-    st.markdown("### About")
+
+    st.markdown("### ℹ️ About FacilityOps")
+
     st.markdown(
-        f'<div class="note">Energy data: real hourly readings from the Kaggle ASHRAE dataset '
-        f'({df.timestamp.min():%d %b %Y} to {df.timestamp.max():%d %b %Y}).<br><br>'
-        f'Anomaly accuracy is measured on planted spikes.<br><br>'
-        f'Maintenance data is simulated.</div>', unsafe_allow_html=True)
+        f"""
+        <div class="note">
+            <b>Dataset:</b> Original ASHRAE dataset<br><br>
+            <b>Period:</b> {df.timestamp.min():%d %b %Y}
+            to {df.timestamp.max():%d %b %Y}<br><br>
+            <b>Anomaly Detection:</b> ML-based detection<br><br>
+            <b>Maintenance:</b> NASA C-MAPSS dataset
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+
 
 tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8  = st.tabs([
     "Energy",
@@ -1020,16 +1081,21 @@ with tab8:
                 co2_factor=co2,
                 maintenance_results=maintenance_data()
             )
-        # Generate downloadable PDF
+            # Generate downloadable PDF
         pdf_file = facility_report.generate_pdf_report(report)
 
-        with open(pdf_file, "rb") as file:
-         st.download_button(
+# Read PDF
+        with open(pdf_file, "rb") as pdf:
+                pdf_bytes = pdf.read()
+
+            # Download button
+        st.download_button(
         label="Download Facility Intelligence Report (PDF)",
-        data=file,
+        data=pdf_bytes,
         file_name="Facility_Intelligence_Report.pdf",
-        mime="application/pdf"
-    )
+        mime="application/pdf",
+        key="facility_intelligence_pdf_download"
+)
 
         st.success("Facility Intelligence Report Generated!")
 
