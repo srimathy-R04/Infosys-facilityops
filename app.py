@@ -205,9 +205,7 @@ def predictive_maintenance_data():
     }
 
 df = energy_data()
-st.sidebar.write("DEBUG DATA DIR:", str(DATA_DIR))
-st.sidebar.write("DEBUG ENERGY FILE:", str(ENERGY_PATH))
-st.sidebar.write("FILE EXISTS:", ENERGY_PATH.exists())
+
 with st.sidebar:
    
     st.markdown("### ⚙️ Settings")
