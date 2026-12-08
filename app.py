@@ -234,7 +234,11 @@ with st.sidebar:
     st.markdown(
         f"""
         <div class="note">
-            <b>Dataset:</b> Original ASHRAE dataset<br><br>
+            <b>Dataset:</b> {
+    "Synthetic demo data"
+    if DATA_DIR.name == "demo_data"
+    else "Original ASHRAE dataset"
+}<br><br>
             <b>Period:</b> {df.timestamp.min():%d %b %Y}
             to {df.timestamp.max():%d %b %Y}<br><br>
             <b>Anomaly Detection:</b> ML-based detection<br><br>
